@@ -1,0 +1,19 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+tools/icon_preview.png
+
+# Build outputs and local logs
+dist/
+*.apk
+build-*.log
+github-check.png
+debug-*.png
+
+# Signing material is kept outside the repository
+keystore/
+keystore.properties
+source-check/

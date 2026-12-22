@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AR View</string>
+    <string name="app_badge">CARDBOARD AR</string>
+    <string name="app_tagline">Дополненная реальность для телефона в VR-очках</string>
+    <string name="hero_features">Браузер в пространстве  •  6DoF-окна  •  Трекинг рук</string>
+
+    <string name="section_calibration">КАЛИБРОВКА ПОД ОЧКИ</string>
+    <string name="reset">Сбросить</string>
+    <string name="settings_ipd">IPD (межзрачковое расстояние)</string>
+    <string name="settings_ipd_value">%1$d мм</string>
+    <string name="settings_ipd_hint">IPD — расстояние между зрачками. Меняет стерео-глубину виртуальных объектов. Если одним глазом всё чётко, а двумя двоится, используй «Сведение кадров».</string>
+    <string name="settings_lens">Коррекция линз</string>
+    <string name="settings_lens_hint">Если прямые линии выглядят изогнутыми, подберите значение под свои очки.</string>
+    <string name="settings_scale">Масштаб линз</string>
+    <string name="settings_scale_hint">Увеличивает или уменьшает картинку внутри линз. Для размера виртуальных окон есть отдельная настройка ниже.</string>
+    <string name="settings_rotation">Поворот камеры</string>
+    <string name="settings_rotation_hint">«Авто» подходит большинству телефонов. Если картинка повёрнута, выберите угол вручную.</string>
+    <string name="rotation_auto">Авто</string>
+    <string name="rotation_deg">%1$d°</string>
+
+    <string name="hands_title">Трекинг рук</string>
+    <string name="hands_summary">MediaPipe • 21 точка • две руки • сглаживание</string>
+    <string name="hands_hint">Курсор — луч от кисти; щипок нажимает элементы меню и браузера и не сдвигает луч. Включайте на достаточно мощном телефоне: расход батареи и нагрев выше.</string>
+
+
+    <string name="section_controls">УПРАВЛЕНИЕ</string>
+    <string name="section_last_error">ПОСЛЕДНЯЯ ОШИБКА</string>
+    <string name="copy">Копировать</string>
+    <string name="hide">Скрыть</string>
+    <string name="crash_copied">Текст ошибки скопирован</string>
+    <string name="vr_menu_title">МЕНЮ</string>
+    <string name="vr_menu_hint">Наведите луч и нажмите щипком</string>
+    <string name="vr_menu_resume">Продолжить</string>
+    <string name="vr_menu_recenter">Сброс взгляда</string>
+    <string name="vr_menu_center">Центр</string>
+    <string name="vr_menu_next_scene">Сменить сцену</string>
+    <string name="vr_menu_exit">Выйти</string>
+    <string name="vr_menu_tab">МЕНЮ</string>
+    <string name="vr_menu_home_title">AR VIEW</string>
+    <string name="vr_menu_home_hint">Луч от кисти — курсор · тяните заголовок</string>
+    <string name="vr_menu_browser">Браузер</string>
+    <string name="vr_menu_scenes">Сцены</string>
+    <string name="vr_menu_settings">Настройки</string>
+    <string name="vr_menu_settings_short">Настр.</string>
+    <string name="vr_menu_help">Справка</string>
+    <string name="vr_menu_game_short">Приложения</string>
+    <string name="vr_menu_single_view">1 экран</string>
+    <string name="vr_menu_back">Назад</string>
+    <string name="vr_menu_scenes_title">СЦЕНЫ</string>
+    <string name="vr_menu_scenes_hint">Выберите сцену</string>
+    <string name="vr_menu_scene_portal">Портал</string>
+    <string name="vr_menu_scene_cubes">Кубы</string>
+    <string name="vr_menu_scene_orbits">Орбиты</string>
+    <string name="vr_menu_settings_title">НАСТРОЙКИ</string>
+    <string name="vr_menu_settings_hint">Панель и положение сцены</string>
+    <string name="vr_menu_ui_closer">Приблизить</string>
+    <string name="vr_menu_ui_farther">Отдалить</string>
+    <string name="vr_menu_help_title">СПРАВКА</string>
+    <string name="vr_menu_help_hint">Жесты и управление</string>
+    <string name="vr_menu_close">Закрыть</string>
+    <string name="vr_menu_environment_short">Фон</string>
+    <string name="vr_environment_title">PBR-ФОНЫ VR</string>
+    <string name="vr_environment_maps">PBR-КАРТЫ ОКРУЖЕНИЯ</string>
+    <string name="vr_environment_dim">Затемнение фона</string>
+    <string name="vr_environment_hint">Выбери карту для VR. Тяни ползунок, чтобы затемнить фон.</string>
+    <string name="vr_environment_selected">ВЫБРАНО</string>
+    <string name="vr_environment_dim_value">%1$d %%</string>
+    <string-array name="environment_map_names">
+        <item>Горы</item>
+        <item>Закат</item>
+        <item>Облака</item>
+        <item>Сад</item>
+        <item>Лес</item>
+        <item>Космос</item>
+    </string-array>
+    <string name="browser_unavailable">Не удалось создать окно браузера</string>
+    <string name="unit_mm">мм</string>
+    <string name="unit_cm">см</string>
+    <string name="value_cm">%1$d см</string>
+    <string name="value_percent">%1$d %%</string>
+    <string name="value_signed_cm">%+d см</string>
+    <string name="value_signed_mm">%+d мм</string>
+    <string name="value_signed_percent">%+d %%</string>
+    <string name="section_screens">ЭКРАНЫ И ГЛАЗА</string>
+    <string name="settings_screen_distance">Расстояние экранов</string>
+    <string name="settings_screen_distance_hint">Насколько далеко от лица расположены окна браузера, меню и стена для рисования.</string>
+    <string name="settings_screen_size">Размер экранов</string>
+    <string name="settings_screen_size_hint">Общий размер меню, браузера, настроек, приложений и стены.</string>
+    <string name="settings_screen_offset_x">Сдвиг экранов влево-вправо</string>
+    <string name="settings_screen_offset_x_hint">Помогает, если через линзы центр изображения смещён в сторону.</string>
+    <string name="settings_screen_offset_y">Сдвиг экранов вверх-вниз</string>
+    <string name="settings_screen_offset_y_hint">Помогает, если меню и окна находятся слишком высоко или низко.</string>
+    <string name="settings_eye_vertical">Выравнивание глаз по вертикали</string>
+    <string name="settings_eye_vertical_hint">Если стереокартинка двоится по вертикали, сдвинь один глаз относительно другого.</string>
+    <string name="settings_screen_convergence">Сведение кадров</string>
+    <string name="settings_screen_convergence_hint">Сдвигает оба кадра к центру или от центра, включая камеру и интерфейс. Если двоится двумя глазами, а одним — нет, подбирай это значение. IPD меняет глубину 3D, а это — физическое совпадение кадров.</string>
+    <string name="settings_swap_eyes">Поменять глаза</string>
+    <string name="settings_swap_eyes_hint">Меняет левый и правый кадры местами. Нужно, если глубина выглядит вывернутой.</string>
+    <string name="settings_arcore">ARCore</string>
+    <string name="settings_environment">Окружение</string>
+    <string name="settings_on">Вкл</string>
+    <string name="settings_off">Выкл</string>
+    <string name="settings_footer_note">Трекинг рук и ARCore — после перезапуска AR. Остальное — сразу.</string>
+    <string name="game_time_flow">идёт</string>
+    <string name="game_time_stop">стоп</string>
+    <string name="games_title">ПРИЛОЖЕНИЯ</string>
+    <string name="games_sandbox_title">ПЕСОЧНИЦА</string>
+    <string name="games_sandbox_desc">Кубики, физика и захват рукой.</string>
+    <string name="games_shooter_title">ШУТЕР</string>
+    <string name="games_shooter_desc">Пистолет, мишени и время по движению.</string>
+    <string name="games_drawing_title">РИСОВАНИЕ</string>
+    <string name="games_drawing_desc">Стена-холст: щипок — кисть.</string>
+    <string name="games_climb_title">ГОРА</string>
+    <string name="games_climb_desc">Кулак на ручке: вниз — подъём, вверх — спуск.</string>
+    <string name="games_hint">Выберите приложение</string>
+    <string name="drawing_title">СТЕНА</string>
+    <string name="drawing_wall_hint">Щипок на стене — рисовать</string>
+    <string name="drawing_eraser">ЛАСТИК</string>
+    <string name="drawing_clear">ОЧИСТИТЬ</string>
+    <string name="drawing_hud">РИСОВАНИЕ · %1$s</string>
+    <string name="drawing_color_white">Белая кисть</string>
+    <string name="drawing_color_yellow">Жёлтая кисть</string>
+    <string name="drawing_color_cyan">Голубая кисть</string>
+    <string name="drawing_color_pink">Розовая кисть</string>
+    <string name="drawing_color_green">Зелёная кисть</string>
+    <string name="drawing_eraser_tool">Ластик</string>
+    <string name="game_hud_sandbox">ПЕСОЧНИЦА · Щипок возле кубика — взять</string>
+    <string name="game_hud_shooter">SUPERHOT · Сбито: %1$d · Время: %2$s</string>
+    <string name="game_hud_climb">ГОРА · Высота: %1$d м · Держат: %2$d/2</string>
+    <string name="game_hud_climb_fall">ГОРА · ПАДЕНИЕ · Высота: %1$d м</string>
+    <string name="game_hud_climb_done">ГОРА · ВЕРШИНА! · Высота: %1$d м</string>
+    <string name="vr_help_body">Луч от кисти — курсор\nЩипок — нажать · луч не сдвигается\nЩипок по заголовку — перетащить меню\nБраузер: щипок — нажать и прокрутить\nАдрес — в верхней строке браузера\n«Сброс взгляда» — вернуть окна перед собой</string>
+    <string name="status_mode_6dof">6DoF</string>
+    <string name="status_mode_3dof">3DoF</string>
+    <string name="status_mode_mono">МОНО</string>
+    <string name="arcore_title">Фиксация в пространстве</string>
+    <string name="arcore_summary">6DoF через ARCore: окна остаются на своих местах</string>
+    <string name="arcore_hint">При движении телефоном виртуальные окна сохраняют положение в мире. Нужен Google Play Services for AR. Если ARCore недоступен, приложение запустится в прежнем 3DoF-режиме.</string>
+    <string name="arcore_fallback_toast">ARCore недоступен или не установлен — запускаю режим 3DoF</string>
+    <string name="arcore_status_initializing">Инициализация ARCore…</string>
+    <string name="arcore_status_calibrating">Калибровка пространства… Медленно осматривайтесь.</string>
+    <string name="arcore_status_searching">Ищу опорные точки. Медленно двигайте телефон.</string>
+    <string name="arcore_status_low_light">Мало света для трекинга.</string>
+    <string name="arcore_status_fast_motion">Двигайте телефон медленнее.</string>
+    <string name="arcore_status_no_features">Недостаточно деталей. Наведите камеру на текстурированную поверхность.</string>
+    <string name="arcore_status_tracking_lost">Трекинг потерян — медленно двигайте телефоном</string>
+    <string name="arcore_status_error">Ошибка ARCore. Вернитесь в меню и попробуйте снова.</string>
+    <string name="controls_text">Нажатие на экран или «Громкость +» — скрыть/показать браузер.\n«Громкость −» — сброс взгляда. Долгое нажатие «Громкость −» — выход.\nКнопка «Назад» тоже завершает AR.</string>
+
+    <string name="start">Запустить AR</string>
+    <string name="start_hint">Вставьте телефон в очки экраном к линзам и смотрите вперёд</string>
+
+    <string name="permission_denied">Без доступа к камере AR не сможет показывать реальный мир. Разрешите камеру в настройках приложения.</string>
+    <string name="settings_reset_done">Настройки сброшены</string>
+    <string name="camera_permission_lost">Нет разрешения на камеру.</string>
+    <string name="no_rotation_sensor">На телефоне нет датчика поворота. Виртуальные окна останутся перед глазами, но не будут закреплены в пространстве.</string>
+
+    <string name="camera_starting">Запуск камеры…</string>
+    <string name="camera_error_open">Не удалось открыть камеру. Проверьте, не занята ли она другим приложением, и вернитесь в меню.</string>
+    <string name="camera_error_none">На устройстве не найдена задняя камера.</string>
+
+    <string name="scene_portal_title">ДОПОЛНЕННАЯ РЕАЛЬНОСТЬ</string>
+    <string name="scene_portal_subtitle">Сквозной обзор камеры в стерео</string>
+    <string name="scene_cubes_title">3D-ОБЪЕКТЫ В ПРОСТРАНСТВЕ</string>
+    <string name="scene_cubes_subtitle">Оглянитесь — объекты остаются на своих местах</string>
+    <string name="scene_orbits_title">ОРБИТЫ</string>
+    <string name="scene_orbits_subtitle">Сцена в дополненной реальности</string>
+    <string name="vr_hint_controls">Cardboard / Громкость + — смена сцены\nГромкость − — сброс взгляда</string>
+    <string name="vr_hint_controls_hands">Щипок, Cardboard или Громкость + — смена сцены\nГромкость − — сброс взгляда</string>
+</resources>
