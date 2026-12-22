@@ -2,6 +2,7 @@ package com.arview.cardboard;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.hardware.Sensor;
@@ -13,9 +14,12 @@ import android.opengl.GLSurfaceView;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -26,6 +30,7 @@ import com.arview.cardboard.camera.CameraController;
 import com.arview.cardboard.browser.BrowserController;
 import com.arview.cardboard.gl.ArRenderer;
 import com.arview.cardboard.hands.HandTracker;
+import com.arview.cardboard.tracking.FrameClock;
 import com.google.ar.core.Config;
 import com.google.ar.core.Session;
 
@@ -35,7 +40,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * Full-screen stereoscopic AR activity. All UI is rendered in OpenGL; the
  * system bars are hidden so the phone can be inserted into a Cardboard-style
- * viewer.
+ * viewer. Volume up presses, volume down centres, a long volume down leaves.
  */
 public class VrActivity extends Activity {
     public static final String EXTRA_USE_ARCORE = "use_arcore";
@@ -52,7 +57,8 @@ public class VrActivity extends Activity {
     private SensorManager sensorManager;
     private Sensor rotationSensor;
     private DisplayManager displayManager;
-    private final float[] rotationMatrix = new float[9];
+    private final float[] quaternion = new float[4];
+    private HandlerThread sensorThread;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable volumeDownExit;
     private boolean volumeDownLongPressed = false;
@@ -60,11 +66,11 @@ public class VrActivity extends Activity {
     private final SensorEventListener sensorListener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
-            if (renderer == null) {
-                return;
-            }
-            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values);
-            renderer.setSensorRotation(rotationMatrix);
+            SensorManager.getQuaternionFromVector(quaternion, event.values);
+            long time = FrameClock.toElapsed(event.timestamp,
+                    SystemClock.elapsedRealtimeNanos(), System.nanoTime(), 0L);
+            renderer.poses().add(time, quaternion[0], quaternion[1], quaternion[2],
+                    quaternion[3]);
         }
 
         @Override
@@ -121,6 +127,9 @@ public class VrActivity extends Activity {
                 config.setDepthMode(Config.DepthMode.DISABLED);
                 config.setInstantPlacementMode(Config.InstantPlacementMode.DISABLED);
                 config.setFocusMode(Config.FocusMode.AUTO);
+                // Do not wait for a camera frame: windows and the cursor then
+                // move at the rate of the display, not of the camera.
+                config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);
                 session.configure(config);
                 arCoreSession = session;
             } catch (Throwable t) {
@@ -135,10 +144,10 @@ public class VrActivity extends Activity {
             }
         }
 
-        if (arCoreSession == null) {
-            sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
-            rotationSensor = pickRotationSensor();
-        }
+        // With ARCore the gyroscope fills in between its poses and takes over
+        // when it loses the room.
+        sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
+        rotationSensor = pickRotationSensor();
         displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
 
         try {
@@ -151,7 +160,7 @@ public class VrActivity extends Activity {
 
         renderer = new ArRenderer(this, settings, handTracker, arCoreSession, browserController);
         if (arCoreSession == null) {
-            cameraController = new CameraController(this, renderer, handTracker,
+            cameraController = new CameraController(this, renderer.cameraListener(), handTracker,
                     settings.isHandTracking());
             renderer.setCameraController(cameraController);
         }
@@ -162,21 +171,31 @@ public class VrActivity extends Activity {
         }));
 
         glView = new GLSurfaceView(this);
-        // ARCore requires an OpenGL ES 3.x context for its camera texture
-        // integration. The 3DoF Camera2 fallback keeps the old ES 2.0 context.
-        glView.setEGLContextClientVersion(arCoreSession != null ? 3 : 2);
+        // ES 3.0 is needed by ARCore and gives mipmaps for sharp small text.
+        ActivityManager activityManager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        boolean es3 = activityManager == null || activityManager
+                .getDeviceConfigurationInfo().reqGlEsVersion >= 0x30000;
+        glView.setEGLContextClientVersion(es3 ? 3 : 2);
         glView.setEGLConfigChooser(8, 8, 8, 0, 16, 0);
         glView.setPreserveEGLContextOnPause(true);
         glView.setRenderer(renderer);
         glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
-        glView.setOnClickListener(v -> glView.queueEvent(renderer::toggleBrowser));
+        glView.setOnTouchListener((v, event) -> {
+            int action = event.getActionMasked();
+            boolean down = action != MotionEvent.ACTION_UP
+                    && action != MotionEvent.ACTION_CANCEL;
+            float x = event.getX() / Math.max(1, v.getWidth());
+            float y = event.getY() / Math.max(1, v.getHeight());
+            glView.queueEvent(() -> renderer.onTouch(down, x, y));
+            return true;
+        });
         setContentView(glView);
         // Android 17's PhoneWindow.getInsetsController() dereferences the
         // DecorView, so this must run after setContentView().
         hideSystemUi();
 
         updateDisplayRotation();
-        if (arCoreSession == null && rotationSensor == null) {
+        if (rotationSensor == null && arCoreSession == null) {
             Toast.makeText(this, R.string.no_rotation_sensor, Toast.LENGTH_LONG).show();
         }
     }
@@ -210,8 +229,12 @@ public class VrActivity extends Activity {
             displayManager.registerDisplayListener(displayListener, mainHandler);
         }
         if (sensorManager != null && rotationSensor != null) {
-            sensorManager.registerListener(sensorListener, rotationSensor,
-                    SensorManager.SENSOR_DELAY_GAME);
+            sensorThread = new HandlerThread("ar-sensors",
+                    android.os.Process.THREAD_PRIORITY_DISPLAY);
+            sensorThread.start();
+            // 200 Hz is the most Android allows without a special permission.
+            sensorManager.registerListener(sensorListener, rotationSensor, 5000,
+                    new Handler(sensorThread.getLooper()));
         }
         if (arCoreSession != null) {
             try {
@@ -236,7 +259,7 @@ public class VrActivity extends Activity {
         if (glView != null) {
             glView.onResume();
             if (renderer != null) {
-                glView.queueEvent(renderer::startCameraIfNeeded);
+                renderer.resumeCamera();
             }
         }
     }
@@ -249,7 +272,15 @@ public class VrActivity extends Activity {
         if (sensorManager != null) {
             sensorManager.unregisterListener(sensorListener);
         }
+        if (sensorThread != null) {
+            sensorThread.quitSafely();
+            sensorThread = null;
+        }
         mainHandler.removeCallbacksAndMessages(null);
+        if (arCoreSession != null) {
+            // Stop session updates before the camera goes away.
+            renderer.setArCoreSessionActive(false);
+        }
         if (glView != null && renderer != null) {
             final CountDownLatch latch = new CountDownLatch(1);
             glView.queueEvent(() -> {
@@ -362,9 +393,9 @@ public class VrActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent event) {
         final int keyCode = event.getKeyCode();
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0
-                    && glView != null && renderer != null) {
-                glView.queueEvent(renderer::toggleBrowser);
+            if (event.getRepeatCount() == 0 && glView != null && renderer != null) {
+                boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+                glView.queueEvent(() -> renderer.onTrigger(down));
             }
             return true;
         }

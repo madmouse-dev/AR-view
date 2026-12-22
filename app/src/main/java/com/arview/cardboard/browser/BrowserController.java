@@ -5,9 +5,11 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.ImageReader;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -26,11 +28,16 @@ import android.webkit.WebViewClient;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.widget.Button;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.arview.cardboard.R;
+
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -47,6 +54,14 @@ public final class BrowserController {
     public static final int WIDTH = 1280;
     public static final int HEIGHT = 800;
     private static final int DENSITY_DPI = 240;
+
+    private static final int BACKGROUND = 0xFF141416;
+    private static final int FIELD = 0xFF26262A;
+    private static final int KEY = 0xFF2C2C30;
+    private static final int KEY_STRONG = 0xFF3A3A40;
+    private static final int PRESSED = 0xFF5A5A62;
+    private static final int TEXT = 0xFFF7F7F8;
+    private static final int TEXT_2 = 0xFFA8A8B0;
 
     private static final String HOME_URL = "https://arview.local/home";
     private static final String HELP_URL = "https://arview.local/help";
@@ -73,169 +88,85 @@ public final class BrowserController {
     private String pendingFieldTag;
     private String pendingFieldType;
     private String pendingFieldValue;
-    private Button shiftButton;
+    private ImageButton shiftButton;
+    private LinearLayout keys;
+    private boolean russian = true;
+    private boolean symbols;
     private final List<Button> letterButtons = new ArrayList<>();
-    private final List<String> letterBases = new ArrayList<>();
     private String currentUrl = HOME_URL;
     private long touchDownTime;
     private boolean touchActive;
     private float density = 1f;
 
-    private static final String HOME_HTML =
-            "<!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1'>"
-                    + "<style>"
-                    + "html,body{margin:0;background:#0a1122;color:#e9f1ff;font-family:sans-serif;}"
-                    + "main{padding:36px 42px;}"
-                    + "h1{font-size:34px;margin:0 0 8px;}"
-                    + "p{color:#b4c4e0;font-size:18px;line-height:1.45;margin:0 0 24px;}"
-                    + "a{display:block;background:#131c31;border:2px solid #2b3b5c;border-radius:18px;"
-                    + "padding:18px 22px;margin:12px 0;color:#e9f1ff;text-decoration:none;font-size:24px;}"
-                    + "a small{display:block;color:#8fa4c6;font-size:15px;margin-top:4px;}"
-                    + "</style></head><body><main>"
-                    + "<h1>AR Browser</h1>"
-                    + "<p>Нажмите на строку адреса вверху, чтобы ввести адрес сайта или поисковый запрос.</p>"
-                    + "<a href='https://www.google.com'>Google<small>Поиск</small></a>"
-                    + "<a href='https://ya.ru'>Яндекс<small>Поиск</small></a>"
-                    + "<a href='https://ru.wikipedia.org'>Википедия<small>Энциклопедия</small></a>"
-                    + "<a href='https://m.youtube.com'>YouTube<small>Видео</small></a>"
-                    + "</main></body></html>";
+    private static final String PAGE_HEAD =
+            "<!doctype html><html><head>"
+                    + "<meta name='viewport' content='width=device-width, initial-scale=1'><style>"
+                    + "*{box-sizing:border-box}"
+                    + "html,body{margin:0;min-height:100%;background:#141416;color:#f7f7f8;"
+                    + "font-family:sans-serif;-webkit-tap-highlight-color:transparent}"
+                    + "a{color:inherit;text-decoration:none}a:active{opacity:.6}"
+                    + "main{max-width:620px;margin:0 auto;padding:0 24px}"
+                    + ".search{display:block;margin:88px 0 22px;padding:20px 28px;font-size:21px;"
+                    + "border-radius:99px;background:#26262a;color:#a8a8b0}"
+                    + ".tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}"
+                    + ".tiles a{padding:26px 0;border-radius:22px;background:#1e1e21;"
+                    + "text-align:center;font-size:18px}"
+                    + "h1{font-size:28px;font-weight:500;margin:34px 0 12px}"
+                    + "dl{margin:0 0 30px}dl div{display:flex;gap:20px;padding:15px 0;"
+                    + "border-top:1px solid #2a2a2e;font-size:18px;line-height:1.4}"
+                    + "dt{width:220px;flex:none;font-weight:500}dd{margin:0;color:#a8a8b0}"
+                    + "</style></head><body><main>";
 
-    private static final String HELP_HTML =
-            "<!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1'>"
-                    + "<style>"
-                    + "html,body{margin:0;background:#0a1122;color:#e9f1ff;font-family:sans-serif;}"
-                    + "main{padding:34px 42px 46px;} h1{font-size:34px;margin:0 0 18px;}"
-                    + "h2{font-size:23px;margin:26px 0 8px;color:#5ce1e6;}"
-                    + "p{font-size:18px;line-height:1.45;margin:6px 0;color:#c9d6ee;}"
-                    + "a{display:inline-block;margin-top:26px;background:#131c31;border:2px solid #2b3b5c;"
-                    + "border-radius:16px;padding:14px 22px;color:#e9f1ff;text-decoration:none;font-size:21px;}"
-                    + "</style></head><body><main>"
-                    + "<h1>Помощь</h1>"
-                    + "<h2>Курсор</h2>"
-                    + "<p>Курсор — это луч от кисти. Он вынесен вперёд, поэтому палец не закрывает цель.</p>"
-                    + "<h2>Нажатие</h2>"
-                    + "<p>Щипок большим и указательным пальцем. Пока щипок удерживается, луч не двигается; "
-                    + "если потянуть рукой дальше, начнётся перетаскивание или прокрутка.</p>"
-                    + "<h2>Меню</h2>"
-                    + "<p>Нижняя узкая панель закреплена в пространстве. Потяните за верхнюю часть с полосками, "
-                    + "чтобы переместить её вместе с окном браузера.</p>"
-                    + "<p>Спрятать или показать нижнюю панель: соедини большой и мизинец "
-                    + "(ладонью к камере). Когда на ладони появится круг, жест сработает; "
-                    + "при касании меню скроется или покажется.</p>"
-                    + "<h2>Браузер</h2>"
-                    + "<p>Щипок — нажать. Удерживайте щипок и ведите рукой, чтобы прокрутить страницу.</p>"
-                    + "<p>Нажмите на строку адреса сверху, чтобы открыть клавиатуру. Ввод запускает адрес "
-                    + "или поисковый запрос.</p>"
-                    + "<h2>Кнопки</h2>"
-                    + "<p>«Громкость +» или нажатие на экран — скрыть/показать браузер. "
-                    + "«Громкость −» — сброс взгляда, долгое нажатие — выход.</p>"
-                    + "<p>Кнопка «1 экран» переключает стерео для очков и плоский монорежим: "
-                    + "одна картинка на весь экран без линзовой дисторсии, удобно для AR с телефона.</p>"
-                    + "<p>Кнопка «Центр» переносит меню и экраны к лицу и выравнивает рабочую "
-                    + "зону по текущему взгляду. Пол при этом остаётся горизонтальным.</p>"
-                    + "<h2>Настройки и окружение</h2>"
-                    + "<p>Шестерёнка в нижней панели открывает отдельную панель со всеми настройками. "
-                    + "Трекинг рук и ARCore применятся после перезапуска AR, остальное — сразу.</p>"
-                    + "<p>Кнопка AR/VR в нижней панели сразу переключает окружение между камерой и "
-                    + "виртуальным пространством.</p>"
-                    + "<p>Кнопка «Фон» открывает отдельную панель PBR-фонов VR: там можно выбрать "
-                    + "природную карту окружения или космос и ползунком затемнить фон.</p>"
-                    + "<h2>Пол и калибровка</h2>"
-                    + "<p>Виртуальный пол и стол выравниваются по гравитации, даже если телефон был "
-                    + "наклонён при запуске. ARCore сначала тратит около 2,5 секунд на калибровку "
-                    + "пространства, затем показывает окна.</p>"
-                    + "<h2>Экраны и линзы</h2>"
-                    + "<p>В панели настроек и на главном экране можно менять расстояние экранов, "
-                    + "их размер, сдвиг влево-вправо и вверх-вниз. Эти настройки применяются сразу "
-                    + "и действуют на меню, браузер, приложения и стену для рисования.</p>"
-                    + "<p>У окна браузера есть уголок внизу справа. Потяни его щипком, чтобы "
-                    + "изменить размер окна; размер сохраняется после перезапуска.</p>"
-                    + "<p>Виртуальные окна и панели закреплены в пространстве по вертикали: "
-                    + "при наклоне или повороте головы они не кренятся вслед за ней. "
-                    + "При перемещении экран поворачивается к лицу по горизонтали, оставаясь вертикальным. "
-                    + "Кнопка «Центр» переносит их перед лицом; смотреть на них можно под "
-                    + "углом, как на физический экран.</p>"
-                    + "<p>В AR-режиме обычная камера показывается целиком, без обрезки под "
-                    + "формат экрана. Поэтому сверху и снизу могут оставаться чёрные поля; "
-                    + "виртуальные окна и руки рисуются в том же кадре, чтобы совпадать с "
-                    + "камерой. В VR-окружении камера не используется, и экран снова занимает "
-                    + "всю высоту.</p>"
-                    + "<p>IPD, коррекция и масштаб линз подгоняют картинку под очки. Если стерео "
-                    + "двоится по вертикали, используй «Выравнивание глаз по вертикали»; если "
-                    + "глубина вывернута — «Поменять глаза».</p>"
-                    + "<h2>IPD</h2>"
-                    + "<p>IPD (Inter Pupillary Distance) — расстояние между зрачками. Он меняет "
-                    + "стерео-глубину виртуальных объектов.</p>"
-                    + "<p>Если даже с IPD не получается добиться комфортного стерео, попробуй "
-                    + "«Выравнивание глаз по вертикали» и «Поменять глаза» в разделе «Экраны и глаза».</p>"
-                    + "<p>«Сведение кадров» — отдельная физическая подстройка: оно двигает оба кадра "
-                    + "к центру или от центра, включая камеру и интерфейс. Если одним глазом всё "
-                    + "чётко, а двумя двоится, подбирай именно его.</p>"
-                    + "<h2>Поля на сайтах</h2>"
-                    + "<p>Нажмите на поле ввода в браузере — клавиатура откроется сама. "
-                    + "Клавиша «↑» даёт заглавные буквы, «Ввод» отправляет форму. "
-                    + "Закрыть клавиатуру — крестик над ней.</p>"
-                    + "<p>Сложные редакторы и поля внутри iframe могут не поддерживаться.</p>"
-                    + "<!--GAME-->"
-                    + "<a href='https://arview.local/home'>На главную</a>"
-                    + "</main></body></html>";
+    private static final String HOME_HTML = PAGE_HEAD
+            + "<a class='search' href='https://arview.local/search'>Поиск или адрес</a>"
+            + "<div class='tiles'>"
+            + "<a href='https://ya.ru'>Яндекс</a>"
+            + "<a href='https://www.google.com'>Google</a>"
+            + "<a href='https://m.youtube.com'>YouTube</a>"
+            + "<a href='https://ru.wikipedia.org'>Википедия</a>"
+            + "</div></main></body></html>";
 
-    private static final String HELP_GAME_INTRO =
-            "<h2>Приложения</h2>"
-                    + "<p>Кнопка «Приложения» в нижней панели открывает выбор: "
-                    + "«Песочница», «Шутер», «Рисование» и «Гора». "
-                    + "Это отдельные режимы одного AR View.</p>";
+    private static String row(String what, String how) {
+        return "<div><dt>" + what + "</dt><dd>" + how + "</dd></div>";
+    }
 
-    private static final String HELP_GAME_SANDBOX =
-            "<h2>Игра «Песочница»</h2>"
-                    + "<p>«Приложения» → «Песочница» открывает стол с кубиками.</p>"
-                    + "<p>Наведи руку на кубик и сделай щипок — кубик возьмётся в руку. "
-                    + "Удерживая щипок, двигай рукой; разожми — кубик упадёт или полетит. "
-                    + "Курсор для этого не используется.</p>"
-                    + "<p>В игре курсор скрыт и появляется только над нижней панелью. "
-                    + "Щипок по ней — выйти из игры или открыть другую панель.</p>";
+    private static final String HELP_HTML = PAGE_HEAD
+            + "<h1>Жесты</h1><dl>"
+            + row("Навести", "Поверни кисть: курсор продолжает линию ладони.")
+            + row("Нажать", "Сведи большой и указательный пальцы.")
+            + row("Листать и тянуть", "Сведи пальцы и веди рукой.")
+            + row("Скрыть меню", "Подержи вместе большой палец и мизинец. "
+            + "Тот же жест вернёт меню туда, куда ты смотришь.")
+            + "</dl><h1>Без рук</h1><dl>"
+            + row("В очках", "Посмотри на кнопку и коснись экрана или нажми «Громкость +».")
+            + row("Без очков", "Нажимай прямо на экран телефона.")
+            + row("Громкость −", "Коротко — окна перед собой, долго — выход.")
+            + "</dl><h1>Окна</h1><dl>"
+            + row("Переместить", "Потяни за полоску под меню.")
+            + row("Размер браузера", "Потяни за кружок у правого верхнего угла.")
+            + "</dl><h1>Если неудобно смотреть</h1><dl>"
+            + row("Двоится", "Настройки → Линзы → Сведение.")
+            + row("Двоится по вертикали", "Настройки → Линзы → Высота глаз.")
+            + row("Прямые линии гнутся", "Настройки → Линзы → Искажение.")
+            + row("Глубина вывернута", "Настройки → Линзы → Поменять глаза.")
+            + "</dl><h1>Приложения</h1><dl>"
+            + row("Кубики", "Сведи пальцы на кубике, чтобы взять. Разведи, чтобы бросить.")
+            + row("Тир", "Щипок стреляет. Время идёт, пока ты двигаешься.")
+            + row("Рисование", "Щипок рисует. Отменить можно четыре последних действия.")
+            + row("Гора", "Сожми кулак на уступе и тяни вниз. "
+            + "Отпустишь обе руки — упадёшь.")
+            + "</dl></main></body></html>";
 
-    private static final String HELP_GAME_SHOOTER =
-            "<h2>Игра «Шутер»</h2>"
-                    + "<p>«Приложения» → «Шутер» открывает тир. Пистолет прикреплён к руке.</p>"
-                    + "<p>Наведи руку на красную мишень и сделай щипок — выстрел. "
-                    + "Время идёт, только пока двигаешь рукой или головой. Замри — мишени замирают. "
-                    + "Это аналог SUPERHOT, а не сама игра. Счёт — в плашке слева сверху.</p>"
-                    + "<p>В игре курсор скрыт и появляется только над нижней панелью. "
-                    + "Щипок по ней — выйти из игры или открыть другую панель.</p>";
+    private static final String SHIFT = "shift";
+    private static final String ERASE = "erase";
+    private static final String ENTER = "enter";
+    private static final String SPACE = "space";
+    private static final String LANGUAGE = "language";
+    private static final String SYMBOLS = "symbols";
 
-    private static final String HELP_DRAWING =
-            "<h2>Рисование на стене</h2>"
-                    + "<p>«Приложения» → «Рисование» открывает стену-холст перед тобой. "
-                    + "Наведи щипок на стену и веди рукой — получится штрих.</p>"
-                    + "<p>В верхней части стены переключаются пять цветов, «Ластик» и «Очистить». "
-                    + "Коснись нужной кнопки щипком. Рисунок сохраняется в приложении "
-                    + "и остаётся после перезапуска.</p>"
-                    + "<p>Кнопка «Центр» переносит стену и меню к лицу.</p>";
-
-    private static final String HELP_CLIMB =
-            "<h2>Игра «Гора»</h2>"
-                    + "<p>«Приложения» → «Гора» запускает полный VR: природное небо, "
-                    + "скала и отдельные деревянные ручки на ней.</p>"
-                    + "<p>Гора статичная. Две руки отслеживаются. Сожми руку в кулак "
-                    + "на подсвеченной ручке. Двигай кулак вниз — поднимаешься, "
-                    + "вверх — опускаешься. Высота плавно следует за движением руки.</p>"
-                    + "<p>Можно висеть на одной руке. Если обе руки разжаты, ты "
-                    + "падаешь вниз; во время падения можно схватиться за ручку.</p>"
-                    + "<p>Высота и число держащихся рук показаны в плашке сверху. "
-                    + "Наверху — вершина маршрута.</p>"
-                    + "<p>Если рука вышла из кадра или трекинг руки пропал, рука "
-                    + "остаётся на месте до восстановления трекинга; захват и прогресс "
-                    + "не сбрасываются.</p>";
-
-    private static final String[][] KEY_ROWS = {
-            {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
-            {"a", "s", "d", "f", "g", "h", "j", "k", "l"},
-            {"↑", "z", "x", "c", "v", "b", "n", "m"},
-            {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
-            {"!", "#", "$", "%", "&", "*", "(", ")", "-", "_"},
-            {"/", ".", ":", "@", "?", "=", "Пробел", "Стереть", "Ввод"}
-    };
+    private static final String[] RUSSIAN = {"йцукенгшщзхъ", "фывапролджэё", "ячсмитьбю"};
+    private static final String[] ENGLISH = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    private static final String[] SIGNS = {"1234567890", "@#$%&-+()/", "*\"':;!?=_"};
 
     private static final String INPUT_JS =
             "(function(){\n"
@@ -343,7 +274,7 @@ public final class BrowserController {
     public BrowserController(Context activityContext) throws Exception {
         this.activityContext = activityContext;
         try {
-            imageReader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2);
+            imageReader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 3);
             DisplayManager displayManager =
                     (DisplayManager) activityContext.getSystemService(Context.DISPLAY_SERVICE);
             if (displayManager == null) {
@@ -517,20 +448,15 @@ public final class BrowserController {
     private View buildUi(Context ui) {
         LinearLayout root = new LinearLayout(ui);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0A1122);
+        root.setBackgroundColor(BACKGROUND);
 
         LinearLayout toolbar = new LinearLayout(ui);
-        toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setBackgroundColor(0xFF0F172A);
-        toolbar.setPadding(dp(ui, 6), dp(ui, 6), dp(ui, 6), dp(ui, 6));
+        toolbar.setPadding(dp(ui, 14), dp(ui, 8), dp(ui, 14), dp(ui, 8));
         root.addView(toolbar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(ui, 58)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ui, 68)));
 
-        Button back = makeButton(ui, "Назад", 14f);
-        Button forward = makeButton(ui, "Вперёд", 14f);
-        Button reload = makeButton(ui, "Обновить", 14f);
-        Button home = makeButton(ui, "Домой", 14f);
+        ImageButton back = iconButton(ui, R.drawable.ic_back, Color.TRANSPARENT);
         back.setOnClickListener(v -> {
             if (keyboardVisible) {
                 dismissKeyboard();
@@ -538,55 +464,52 @@ public final class BrowserController {
                 webView.goBack();
             }
         });
+        ImageButton forward = iconButton(ui, R.drawable.ic_forward, Color.TRANSPARENT);
         forward.setOnClickListener(v -> {
-            if (keyboardVisible) {
-                dismissKeyboard();
-            }
+            dismissKeyboard();
             if (webView != null && webView.canGoForward()) {
                 webView.goForward();
             }
         });
-        reload.setOnClickListener(v -> {
-            if (webView != null) {
-                if (keyboardVisible) {
-                    dismissKeyboard();
-                }
-                if (isHelpUrl(currentUrl)) {
-                    loadHelpPage();
-                } else if (isHomeUrl(currentUrl)) {
-                    loadHomePage();
-                } else {
-                    webView.reload();
-                }
-            }
-        });
+        ImageButton home = iconButton(ui, R.drawable.ic_home, Color.TRANSPARENT);
         home.setOnClickListener(v -> {
             dismissKeyboard();
             loadHomePage();
         });
-        toolbar.addView(back, toolbarButtonParams(ui));
-        toolbar.addView(forward, toolbarButtonParams(ui));
-        toolbar.addView(reload, toolbarButtonParams(ui));
-        toolbar.addView(home, toolbarButtonParams(ui));
+        ImageButton reload = iconButton(ui, R.drawable.ic_reload, Color.TRANSPARENT);
+        reload.setOnClickListener(v -> {
+            dismissKeyboard();
+            if (isHelpUrl(currentUrl)) {
+                loadHelpPage();
+            } else if (isHomeUrl(currentUrl)) {
+                loadHomePage();
+            } else if (webView != null) {
+                webView.reload();
+            }
+        });
 
         addressView = new TextView(ui);
         addressView.setSingleLine(true);
-        addressView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        addressView.setTextColor(0xFFE9F1FF);
-        addressView.setTextSize(15f);
-        addressView.setGravity(Gravity.CENTER_VERTICAL);
-        addressView.setPadding(dp(ui, 12), 0, dp(ui, 12), 0);
-        addressView.setBackground(rounded(0xFF131C31, 10f));
-        addressView.setClickable(true);
-        addressView.setFocusable(false);
+        addressView.setEllipsize(TextUtils.TruncateAt.END);
+        addressView.setTextSize(17f);
+        addressView.setGravity(Gravity.CENTER);
+        addressView.setPadding(dp(ui, 20), 0, dp(ui, 20), 0);
+        addressView.setBackground(pressable(FIELD, 26f));
         addressView.setOnClickListener(v -> onAddressBarClicked());
         LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-        addressParams.setMarginStart(dp(ui, 8));
+        addressParams.setMargins(dp(ui, 10), 0, dp(ui, 10), 0);
+
+        LinearLayout.LayoutParams square = new LinearLayout.LayoutParams(dp(ui, 56),
+                ViewGroup.LayoutParams.MATCH_PARENT);
+        toolbar.addView(back, square);
+        toolbar.addView(forward, square);
         toolbar.addView(addressView, addressParams);
+        toolbar.addView(reload, square);
+        toolbar.addView(home, square);
 
         webView = new WebView(ui);
-        webView.setBackgroundColor(Color.BLACK);
+        webView.setBackgroundColor(BACKGROUND);
         webView.addJavascriptInterface(new InputBridge(), "ARViewInput");
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -644,79 +567,137 @@ public final class BrowserController {
 
         keyboardContainer = new LinearLayout(ui);
         keyboardContainer.setOrientation(LinearLayout.VERTICAL);
-        keyboardContainer.setBackgroundColor(0xFF0F172A);
         keyboardContainer.setVisibility(View.GONE);
-        keyboardContainer.setPadding(dp(ui, 4), dp(ui, 4), dp(ui, 4), dp(ui, 4));
+        keyboardContainer.setPadding(dp(ui, 12), dp(ui, 8), dp(ui, 12), dp(ui, 14));
 
-        LinearLayout keyboardHeader = new LinearLayout(ui);
-        keyboardHeader.setOrientation(LinearLayout.HORIZONTAL);
-        keyboardHeader.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout header = new LinearLayout(ui);
         editView = new TextView(ui);
         editView.setSingleLine(true);
         editView.setEllipsize(TextUtils.TruncateAt.START);
-        editView.setTextSize(18f);
-        editView.setTextColor(0xFFE9F1FF);
+        editView.setTextSize(20f);
         editView.setGravity(Gravity.CENTER_VERTICAL);
-        editView.setPadding(dp(ui, 12), 0, dp(ui, 12), 0);
-        editView.setBackground(rounded(0xFF131C31, 8f));
-        editView.setFocusable(false);
-        keyboardHeader.addView(editView, new LinearLayout.LayoutParams(
+        editView.setPadding(dp(ui, 22), 0, dp(ui, 22), 0);
+        editView.setBackground(pressable(FIELD, 26f));
+        header.addView(editView, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        Button closeKeyboard = makeButton(ui, "×", 26f);
-        closeKeyboard.setOnClickListener(v -> dismissKeyboard());
-        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(dp(ui, 54),
-                ViewGroup.LayoutParams.MATCH_PARENT);
-        closeParams.setMarginStart(dp(ui, 6));
-        keyboardHeader.addView(closeKeyboard, closeParams);
-        keyboardContainer.addView(keyboardHeader, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.75f));
-
-        for (String[] rowKeys : KEY_ROWS) {
-            LinearLayout row = new LinearLayout(ui);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (String key : rowKeys) {
-                Button button = makeButton(ui, key, 18f);
-                button.setOnClickListener(v -> onKeyPressed(key));
-                if ("↑".equals(key)) {
-                    shiftButton = button;
-                } else if (key.length() == 1 && Character.isLetter(key.charAt(0))) {
-                    letterButtons.add(button);
-                    letterBases.add(key);
-                }
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-                params.setMargins(dp(ui, 2), dp(ui, 2), dp(ui, 2), dp(ui, 2));
-                row.addView(button, params);
-            }
-            keyboardContainer.addView(row, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        }
+        ImageButton close = iconButton(ui, R.drawable.ic_close, Color.TRANSPARENT);
+        close.setOnClickListener(v -> dismissKeyboard());
+        header.addView(close, new LinearLayout.LayoutParams(dp(ui, 60),
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        keyboardContainer.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.85f));
+        keys = new LinearLayout(ui);
+        keys.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams keysParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 4f);
+        keysParams.topMargin = dp(ui, 6);
+        keyboardContainer.addView(keys, keysParams);
+        buildKeys();
         root.addView(keyboardContainer, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.15f));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.6f));
         return root;
     }
 
-    private Button makeButton(Context ui, String text, float sizeSp) {
+    /** Fills the keyboard for the current language or for the signs. */
+    private void buildKeys() {
+        Context ui = keys.getContext();
+        keys.removeAllViews();
+        letterButtons.clear();
+        String[] rows = symbols ? SIGNS : russian ? RUSSIAN : ENGLISH;
+        for (int i = 0; i < 3; i++) {
+            LinearLayout row = newRow(ui);
+            if (i == 2 && !symbols) {
+                shiftButton = keyIcon(ui, R.drawable.ic_shift, KEY_STRONG);
+                shiftButton.setOnClickListener(v -> onKeyPressed(SHIFT));
+                row.addView(shiftButton, keyParams(ui, 1.4f));
+            }
+            for (char letter : rows[i].toCharArray()) {
+                String key = String.valueOf(letter);
+                Button button = keyButton(ui, key, key, KEY);
+                if (!symbols) {
+                    letterButtons.add(button);
+                }
+                row.addView(button, keyParams(ui, 1f));
+            }
+            if (i == 2) {
+                ImageButton erase = keyIcon(ui, R.drawable.ic_backspace, KEY_STRONG);
+                erase.setOnClickListener(v -> onKeyPressed(ERASE));
+                row.addView(erase, keyParams(ui, 1.4f));
+            }
+        }
+        LinearLayout row = newRow(ui);
+        row.addView(keyButton(ui, symbols ? "АБВ" : "123", SYMBOLS, KEY_STRONG),
+                keyParams(ui, 1.4f));
+        row.addView(keyButton(ui, russian ? "EN" : "РУ", LANGUAGE, KEY_STRONG),
+                keyParams(ui, 1.1f));
+        row.addView(keyButton(ui, "/", "/", KEY), keyParams(ui, 0.9f));
+        row.addView(keyButton(ui, "", SPACE, KEY), keyParams(ui, 4.4f));
+        row.addView(keyButton(ui, ",", ",", KEY), keyParams(ui, 0.9f));
+        row.addView(keyButton(ui, ".", ".", KEY), keyParams(ui, 0.9f));
+        ImageButton enter = keyIcon(ui, R.drawable.ic_enter, TEXT);
+        enter.setColorFilter(BACKGROUND);
+        enter.setOnClickListener(v -> onKeyPressed(ENTER));
+        row.addView(enter, keyParams(ui, 1.6f));
+        setShift(shiftActive);
+    }
+
+    private LinearLayout newRow(Context ui) {
+        LinearLayout row = new LinearLayout(ui);
+        keys.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        return row;
+    }
+
+    private LinearLayout.LayoutParams keyParams(Context ui, float weight) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
+        int gap = dp(ui, 3);
+        params.setMargins(gap, gap, gap, gap);
+        return params;
+    }
+
+    private Button keyButton(Context ui, String label, String key, int color) {
         Button button = new Button(ui);
-        button.setText(text);
-        button.setTextSize(sizeSp);
-        button.setTextColor(0xFFE9F1FF);
+        button.setText(label);
+        button.setTextSize(21f);
+        button.setTextColor(TEXT);
         button.setAllCaps(false);
         button.setMinWidth(0);
         button.setMinimumWidth(0);
         button.setMinHeight(0);
         button.setMinimumHeight(0);
-        button.setPadding(dp(ui, 4), 0, dp(ui, 4), 0);
-        button.setBackground(rounded(0xFF1C2740, 8f));
+        button.setPadding(0, 0, 0, 0);
+        button.setStateListAnimator(null);
+        button.setBackground(pressable(color, 12f));
+        button.setFocusable(false);
+        button.setOnClickListener(v -> onKeyPressed(key));
+        return button;
+    }
+
+    /** Icons come from the app itself: the virtual display has its own context. */
+    private ImageButton iconButton(Context ui, int icon, int color) {
+        ImageButton button = new ImageButton(ui);
+        button.setImageDrawable(activityContext.getDrawable(icon).mutate());
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int inset = dp(ui, 12);
+        button.setPadding(inset, inset, inset, inset);
+        button.setBackground(pressable(color, color == Color.TRANSPARENT ? 28f : 12f));
         button.setFocusable(false);
         return button;
     }
 
-    private LinearLayout.LayoutParams toolbarButtonParams(Context ui) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        params.setMarginEnd(dp(ui, 5));
-        return params;
+    private ImageButton keyIcon(Context ui, int icon, int color) {
+        ImageButton button = iconButton(ui, icon, color);
+        int inset = dp(ui, 16);
+        button.setPadding(inset, inset, inset, inset);
+        return button;
+    }
+
+    private StateListDrawable pressable(int color, float radiusDp) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, rounded(PRESSED, radiusDp));
+        states.addState(new int[0], rounded(color, radiusDp));
+        return states;
     }
 
     private GradientDrawable rounded(int color, float radiusDp) {
@@ -791,11 +772,13 @@ public final class BrowserController {
     private void setShift(boolean active) {
         shiftActive = active;
         if (shiftButton != null) {
-            shiftButton.setTextColor(active ? 0xFFFFC857 : 0xFFE9F1FF);
+            shiftButton.setBackground(pressable(active ? TEXT : KEY_STRONG, 12f));
+            shiftButton.setColorFilter(active ? BACKGROUND : TEXT);
         }
-        for (int i = 0; i < letterButtons.size() && i < letterBases.size(); i++) {
-            String base = letterBases.get(i);
-            letterButtons.get(i).setText(active ? base.toUpperCase(Locale.ROOT) : base);
+        for (Button button : letterButtons) {
+            String label = button.getText().toString();
+            button.setText(active ? label.toUpperCase(Locale.ROOT)
+                    : label.toLowerCase(Locale.ROOT));
         }
     }
 
@@ -831,66 +814,52 @@ public final class BrowserController {
         if (editView == null) {
             return;
         }
-        if (editingField && fieldPassword) {
-            if (editBuffer.length() == 0) {
-                editView.setText("Пароль");
-                editView.setTextColor(0xFF8FA4C6);
-            } else {
-                StringBuilder bullets = new StringBuilder(editBuffer.length());
-                for (int i = 0; i < editBuffer.length(); i++) {
-                    bullets.append('•');
-                }
-                editView.setText(bullets);
-                editView.setTextColor(0xFFE9F1FF);
-            }
-        } else if (editingField) {
-            if (editBuffer.length() == 0) {
-                editView.setText("Введите текст");
-                editView.setTextColor(0xFF8FA4C6);
-            } else {
-                editView.setText(editBuffer.toString());
-                editView.setTextColor(0xFFE9F1FF);
-            }
-        } else if (editBuffer.length() == 0) {
-            editView.setText("Введите адрес или запрос");
-            editView.setTextColor(0xFF8FA4C6);
+        boolean empty = editBuffer.length() == 0;
+        String text;
+        if (empty) {
+            text = !editingField ? "Поиск или адрес" : fieldPassword ? "Пароль" : "Текст";
+        } else if (editingField && fieldPassword) {
+            text = TextUtils.join("", Collections.nCopies(editBuffer.length(), "•"));
         } else {
-            editView.setText(editBuffer.toString());
-            editView.setTextColor(0xFFE9F1FF);
+            text = editBuffer.toString();
         }
+        editView.setText(text);
+        editView.setTextColor(empty ? TEXT_2 : TEXT);
     }
 
     private void onKeyPressed(String key) {
-        if ("↑".equals(key)) {
-            setShift(!shiftActive);
-            return;
-        }
-        if ("Ввод".equals(key)) {
-            if (editingField) {
-                submitField();
-            } else {
-                submitAddress();
-            }
-            return;
-        }
-        if ("Стереть".equals(key)) {
-            if (editBuffer.length() > 0) {
-                editBuffer.deleteCharAt(editBuffer.length() - 1);
-                updateEditView();
+        switch (key) {
+            case SHIFT:
+                setShift(!shiftActive);
+                return;
+            case LANGUAGE:
+                russian = !russian;
+                symbols = false;
+                buildKeys();
+                return;
+            case SYMBOLS:
+                symbols = !symbols;
+                buildKeys();
+                return;
+            case ENTER:
                 if (editingField) {
-                    applyFieldValue();
+                    submitField();
+                } else {
+                    submitAddress();
                 }
-            }
-            return;
-        }
-        String insert = key;
-        if (shiftActive && key.length() == 1) {
-            insert = key.toUpperCase(Locale.ROOT);
-        }
-        if ("Пробел".equals(key)) {
-            editBuffer.append(' ');
-        } else {
-            editBuffer.append(insert);
+                return;
+            case ERASE:
+                if (editBuffer.length() == 0) {
+                    return;
+                }
+                editBuffer.setLength(editBuffer.offsetByCodePoints(editBuffer.length(), -1));
+                break;
+            case SPACE:
+                editBuffer.append(' ');
+                break;
+            default:
+                editBuffer.append(shiftActive ? key.toUpperCase(Locale.ROOT) : key);
+                break;
         }
         if (shiftActive) {
             setShift(false);
@@ -932,7 +901,7 @@ public final class BrowserController {
 
     public final class InputBridge {
         @JavascriptInterface
-            public void onFieldFocus(final String tag, final String type, final String value) {
+        public void onFieldFocus(final String tag, final String type, final String value) {
             mainHandler.post(() -> {
                 if (webView == null) {
                     return;
@@ -994,10 +963,7 @@ public final class BrowserController {
         dismissKeyboard();
         currentUrl = HELP_URL;
         updateAddressBar();
-        String gameSection = HELP_GAME_INTRO + HELP_GAME_SANDBOX + HELP_GAME_SHOOTER
-                + HELP_DRAWING + HELP_CLIMB;
-        String html = HELP_HTML.replace("<!--GAME-->", gameSection);
-        webView.loadDataWithBaseURL(HELP_URL, html, "text/html", "utf-8", null);
+        webView.loadDataWithBaseURL(HELP_URL, HELP_HTML, "text/html", "utf-8", null);
     }
 
     private boolean loadLocalUrl(String url) {
@@ -1006,6 +972,10 @@ public final class BrowserController {
         }
         if (url.startsWith(HELP_URL)) {
             loadHelpPage();
+            return true;
+        }
+        if (url.startsWith("https://arview.local/search")) {
+            showAddressKeyboard();
             return true;
         }
         if (url.startsWith("https://arview.local/")) {
@@ -1034,13 +1004,21 @@ public final class BrowserController {
         if (addressView == null) {
             return;
         }
+        boolean local = isHelpUrl(currentUrl) || isHomeUrl(currentUrl);
+        String text = currentUrl;
         if (isHelpUrl(currentUrl)) {
-            addressView.setText("Справка");
-        } else if (isHomeUrl(currentUrl)) {
-            addressView.setText("Главная");
+            text = "Справка";
+        } else if (local) {
+            text = "Поиск или адрес";
         } else {
-            addressView.setText(currentUrl);
+            // The site is what matters; the rest of a long address is noise.
+            String host = Uri.parse(currentUrl).getHost();
+            if (host != null) {
+                text = host.startsWith("www.") ? host.substring(4) : host;
+            }
         }
+        addressView.setText(text);
+        addressView.setTextColor(local ? TEXT_2 : TEXT);
     }
 
     private static float clamp(float value, float min, float max) {

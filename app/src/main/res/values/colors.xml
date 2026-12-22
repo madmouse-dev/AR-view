@@ -1,22 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_top">#070B18</color>
-    <color name="bg_bottom">#121031</color>
-    <color name="card_bg">#D9161E34</color>
-    <color name="card_stroke">#3D4A6FA5</color>
-    <color name="text_primary">#F5F8FF</color>
-    <color name="text_secondary">#9FAECB</color>
-    <color name="accent_cyan">#5CE1E6</color>
-    <color name="accent_violet">#8B7CFF</color>
-    <color name="accent_pink">#FF5CC8</color>
-    <color name="start_text">#04111E</color>
-    <color name="switch_track_off">#334155</color>
-    <color name="switch_track_on">#805CE1E6</color>
-    <color name="switch_thumb_off">#7C8AA8</color>
-    <color name="switch_thumb_on">#5CE1E6</color>
-    <color name="outline_button_bg">#CC1A2338</color>
-    <color name="outline_button_stroke">#665CE1E6</color>
-    <color name="tag_bg">#1F5CE1E6</color>
-    <color name="tag_stroke">#4D5CE1E6</color>
-    <color name="seek_track">#33415A86</color>
+    <color name="background">#0E0E10</color>
+    <color name="surface">#1A1A1D</color>
+    <color name="surface_strong">#2C2C30</color>
+    <color name="text">#F7F7F8</color>
+    <color name="text_secondary">#A8A8B0</color>
+    <color name="on_active">#141416</color>
+    <color name="danger">#FF6961</color>
 </resources>

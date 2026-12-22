@@ -54,14 +54,14 @@ final class GameRenderer {
     private static final float CLIMB_FALL_MAX_SPEED = 9f;
 
     private static final float[] C_WHITE = {0.92f, 0.96f, 1.00f};
-    private static final float[] C_CYAN = {0.32f, 0.88f, 0.95f};
-    private static final float[] C_VIOLET = {0.55f, 0.49f, 1.00f};
+    private static final float[] C_CYAN = {0.39f, 0.71f, 0.96f};
+    private static final float[] C_VIOLET = {0.62f, 0.64f, 0.70f};
     private static final float[] C_ORANGE = {1.00f, 0.70f, 0.36f};
-    private static final float[] C_GREEN = {0.43f, 1.00f, 0.69f};
-    private static final float[] C_PINK = {1.00f, 0.36f, 0.78f};
+    private static final float[] C_GREEN = {0.48f, 0.85f, 0.56f};
+    private static final float[] C_PINK = {1.00f, 0.42f, 0.37f};
     private static final float[] C_TARGET = {1.00f, 0.12f, 0.20f};
     private static final float[] C_TARGET_HOVER = {1.00f, 0.58f, 0.60f};
-    private static final float[] C_PLATFORM = {0.075f, 0.095f, 0.15f};
+    private static final float[] C_PLATFORM = {0.10f, 0.10f, 0.11f};
     private static final float[] C_GUN_SLIDE = {0.72f, 0.76f, 0.84f};
     private static final float[] C_GUN_DARK = {0.10f, 0.12f, 0.18f};
     private static final float[] C_GUN_ACCENT = {1.00f, 0.58f, 0.26f};
@@ -214,7 +214,6 @@ final class GameRenderer {
     private boolean haveHand = false;
     private final float[] palmNdc = new float[2];
     private final float[] pinchNdc = new float[2];
-    private final float[] grabNdc = new float[2];
     private final float[] aimNdc = new float[2];
 
     private int hits = 0;
@@ -224,6 +223,7 @@ final class GameRenderer {
     private final float[] prevWrist = new float[2];
     private final float[] prevIndex = new float[2];
     private boolean havePrevHand = false;
+    private int prevHandIndex = 0;
     private final float[] prevForward = new float[3];
     private boolean havePrevHead = false;
 
@@ -238,6 +238,7 @@ final class GameRenderer {
     private float climbFallSpeed = 0f;
     private final int[] climbGripHandle = {-1, -1};
     private final float[] climbGripPrevY = new float[2];
+    private final boolean[] climbGripStale = new boolean[2];
     private final boolean[] climbHandPresent = {false, false};
     private final float[][] climbGrabNdc = new float[2][2];
     private final boolean[] climbHandFist = {false, false};
@@ -279,12 +280,6 @@ final class GameRenderer {
     void setGameMode(boolean sandbox, boolean climb) {
         sandboxMode = sandbox;
         climbMode = climb;
-        reset();
-    }
-
-    void setSandboxMode(boolean sandboxMode) {
-        this.sandboxMode = sandboxMode;
-        this.climbMode = false;
         reset();
     }
 
@@ -423,11 +418,11 @@ final class GameRenderer {
     }
 
     boolean onPinchDown(float[] headView, float[] proj,
-                        float[][] handPoints, int handCount) {
+                        float[][] handPoints, boolean[] handPresent, int primary) {
         if (!initialized) {
             return false;
         }
-        updateHandAnchors(handPoints, handCount);
+        updateHandAnchors(handPoints, handPresent, primary);
         if (climbMode) {
             return false;
         }
@@ -491,12 +486,13 @@ final class GameRenderer {
      * time; the shooter's clock is scaled by the Superhot-style time factor.
      */
     void update(float dtSeconds, float[] headView, float[] proj,
-                float[][] handPoints, int handCount, boolean[] handFist) {
+                float[][] handPoints, boolean[] handPresent, boolean[] handFist,
+                int primary) {
         if (!initialized) {
             return;
         }
         float dt = clamp(dtSeconds, 0.005f, 0.1f);
-        updateHandAnchors(handPoints, handCount);
+        updateHandAnchors(handPoints, handPresent, primary);
         if (climbMode) {
             updateClimb(dt, headView, proj, handFist);
             return;
@@ -505,7 +501,7 @@ final class GameRenderer {
             timeScale = 1f;
             timeStopped = false;
         } else {
-            updateActivity(dt, headView, handPoints, handCount);
+            updateActivity(dt, headView, handPoints[primary], handPresent[primary], primary);
         }
 
         float scaledDt = dt * timeScale;
@@ -541,18 +537,6 @@ final class GameRenderer {
         }
     }
 
-    private void resetClimb() {
-        climbFinished = false;
-        climbHeight = 0f;
-        climbFalling = false;
-        climbFallSpeed = 0f;
-        for (int i = 0; i < 2; i++) {
-            climbGripHandle[i] = -1;
-            climbGripPrevY[i] = 0f;
-        }
-        gameTime = 0f;
-    }
-
     private void updateClimb(float dt, float[] headView, float[] proj,
                              boolean[] handFist) {
         if (!climbSceneReady || climbScene == null) {
@@ -571,6 +555,7 @@ final class GameRenderer {
         for (int hand = 0; hand < 2; hand++) {
             if (!climbHandPresent[hand]) {
                 // A lost hand keeps its grip until tracking comes back.
+                climbGripStale[hand] = true;
                 continue;
             }
             if (climbGripHandle[hand] >= 0) {
@@ -579,6 +564,11 @@ final class GameRenderer {
                     continue;
                 }
                 float handY = climbGrabNdc[hand][1];
+                if (climbGripStale[hand]) {
+                    // Hold on from the new position instead of jumping to it.
+                    climbGripStale[hand] = false;
+                    climbGripPrevY[hand] = handY;
+                }
                 float moveY = handY - climbGripPrevY[hand];
                 climbGripPrevY[hand] = handY;
                 if (Math.abs(moveY) > 0.0003f) {
@@ -601,6 +591,7 @@ final class GameRenderer {
                 if (handleIndex >= 0) {
                     climbGripHandle[hand] = handleIndex;
                     climbGripPrevY[hand] = climbGrabNdc[hand][1];
+                    climbGripStale[hand] = false;
                 }
             }
         }
@@ -668,9 +659,6 @@ final class GameRenderer {
                 }
             }
             MountainScene.Handle handle = climbScene.getHandle(i);
-            if (handle.y < 0f) {
-                continue;
-            }
             float relativeY = handle.y - climbHeight;
             if (relativeY < CLIMB_REACH_MIN || relativeY > CLIMB_REACH_MAX) {
                 continue;
@@ -718,19 +706,17 @@ final class GameRenderer {
         return clip[1] / clip[3];
     }
 
-    private void updateHandAnchors(float[][] handPoints, int handCount) {
+    private void updateHandAnchors(float[][] handPoints, boolean[] handPresent,
+                                   int primary) {
         haveHand = false;
         climbHandPresent[0] = false;
         climbHandPresent[1] = false;
-        if (handPoints == null) {
-            return;
-        }
         int[] grabIndices = {5, 6, 9, 10, 13, 14, 17, 18};
-        for (int h = 0; h < 2 && h < handCount; h++) {
-            float[] p = handPoints[h];
-            if (p == null || p.length < 42) {
+        for (int h = 0; h < 2; h++) {
+            if (!handPresent[h]) {
                 continue;
             }
+            float[] p = handPoints[h];
             float grabX = 0f;
             float grabY = 0f;
             for (int index : grabIndices) {
@@ -741,7 +727,7 @@ final class GameRenderer {
             climbGrabNdc[h][1] = grabY / grabIndices.length;
             climbHandPresent[h] = true;
 
-            if (h != 0) {
+            if (h != primary) {
                 continue;
             }
             float palmX = 0f;
@@ -755,9 +741,6 @@ final class GameRenderer {
             palmNdc[1] = palmY / palmIndices.length;
             pinchNdc[0] = (p[4 * 2] + p[8 * 2]) * 0.5f;
             pinchNdc[1] = (p[4 * 2 + 1] + p[8 * 2 + 1]) * 0.5f;
-            grabNdc[0] = climbGrabNdc[0][0];
-            grabNdc[1] = climbGrabNdc[0][1];
-
             float wristX = p[0];
             float wristY = p[1];
             float indexX = p[5 * 2];
@@ -926,15 +909,15 @@ final class GameRenderer {
         }
     }
 
-    private void updateActivity(float dt, float[] headView, float[][] handPoints, int handCount) {
+    private void updateActivity(float dt, float[] headView, float[] hand, boolean present,
+                                int handIndex) {
         float handTarget = 0f;
-        if (handCount > 0 && handPoints != null && handPoints[0] != null
-                && handPoints[0].length >= 12) {
-            float wristX = handPoints[0][0];
-            float wristY = handPoints[0][1];
-            float indexX = handPoints[0][10];
-            float indexY = handPoints[0][11];
-            if (havePrevHand) {
+        if (present) {
+            float wristX = hand[0];
+            float wristY = hand[1];
+            float indexX = hand[10];
+            float indexY = hand[11];
+            if (havePrevHand && handIndex == prevHandIndex) {
                 float wristSpeed = length2(wristX - prevWrist[0], wristY - prevWrist[1]) / dt;
                 float indexSpeed = length2(indexX - prevIndex[0], indexY - prevIndex[1]) / dt;
                 float speed = Math.max(wristSpeed, indexSpeed);
@@ -945,6 +928,7 @@ final class GameRenderer {
             prevIndex[0] = indexX;
             prevIndex[1] = indexY;
             havePrevHand = true;
+            prevHandIndex = handIndex;
         } else {
             havePrevHand = false;
         }
@@ -1094,30 +1078,6 @@ final class GameRenderer {
         return ray;
     }
 
-    private Pick nearestPick(Ray ray) {
-        Pick best = null;
-        for (int i = 0; i < CUBE_COUNT; i++) {
-            if (i == heldCube) {
-                continue;
-            }
-            float t = raySphere(ray, cubeCenter[i], CUBE_SIZES[i] * 0.64f);
-            if (t >= 0f && (best == null || t < best.t)) {
-                best = new Pick(PICK_CUBE, i, t);
-            }
-        }
-        for (int i = 0; i < TARGET_COUNT; i++) {
-            Target target = targets[i];
-            if (!target.active) {
-                continue;
-            }
-            float t = raySphere(ray, target.x, target.y, target.z, TARGET_HIT_RADIUS);
-            if (t >= 0f && (best == null || t < best.t)) {
-                best = new Pick(PICK_TARGET, i, t);
-            }
-        }
-        return best;
-    }
-
     private Pick nearestTargetPick(Ray ray) {
         Pick best = null;
         for (int i = 0; i < TARGET_COUNT; i++) {
@@ -1133,28 +1093,27 @@ final class GameRenderer {
         return best;
     }
 
-    private static float raySphere(Ray ray, float[] center, float radius) {
-        return raySphere(ray, center[0], center[1], center[2], radius);
+    private static float raySphere(Ray ray, float cx, float cy, float cz, float radius) {
+        return hitSphere(ray.origin, ray.dir, cx, cy, cz, radius);
     }
 
-    private static float raySphere(Ray ray, float cx, float cy, float cz, float radius) {
-        float ox = ray.origin[0] - cx;
-        float oy = ray.origin[1] - cy;
-        float oz = ray.origin[2] - cz;
-        float tca = ox * ray.dir[0] + oy * ray.dir[1] + oz * ray.dir[2];
-        if (tca < 0f) {
+    /** @return distance along a unit direction to the sphere, or -1 */
+    static float hitSphere(float[] origin, float[] dir, float cx, float cy, float cz,
+                           float radius) {
+        float ox = cx - origin[0];
+        float oy = cy - origin[1];
+        float oz = cz - origin[2];
+        float along = ox * dir[0] + oy * dir[1] + oz * dir[2];
+        if (along < 0f) {
             return -1f;
         }
         float r2 = radius * radius;
-        float d2 = ox * ox + oy * oy + oz * oz - tca * tca;
+        float d2 = ox * ox + oy * oy + oz * oz - along * along;
         if (d2 > r2) {
             return -1f;
         }
-        float t = tca - (float) Math.sqrt(Math.max(0f, r2 - d2));
-        if (t < RAY_MIN_T) {
-            return -1f;
-        }
-        return t;
+        float t = along - (float) Math.sqrt(r2 - d2);
+        return t < RAY_MIN_T ? -1f : t;
     }
 
     private void fire(Ray ray) {

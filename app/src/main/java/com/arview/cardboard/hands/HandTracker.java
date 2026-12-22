@@ -8,9 +8,11 @@ import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.util.Log;
 
-import com.arview.cardboard.camera.YuvBitmap;
+import com.arview.cardboard.camera.YuvConverter;
+import com.arview.cardboard.tracking.FrameClock;
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
-import com.google.mediapipe.framework.image.MPImage;
+import com.google.mediapipe.tasks.components.containers.Category;
+import com.google.mediapipe.tasks.components.containers.Landmark;
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark;
 import com.google.mediapipe.tasks.core.BaseOptions;
 import com.google.mediapipe.tasks.core.Delegate;
@@ -22,28 +24,29 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Runs MediaPipe Hand Landmarker on camera frames on a dedicated worker thread.
  *
- * Frames that arrive while the worker is busy (or too soon after the previous
- * frame) are dropped. The renderer pulls the newest immutable snapshot.
+ * Frames that arrive while the worker is busy are dropped, so the detector
+ * always works on the newest picture. The renderer pulls immutable snapshots
+ * in which every physical hand keeps its own slot.
  */
 public final class HandTracker {
     private static final String TAG = "ARViewHands";
-    private static final long PROCESS_INTERVAL_MS = 35L;
-    private static final int MAX_HANDS = 2;
-    private static final int HAND_IMAGE_MAX_SIDE = 480;
-    private static final long HAND_LOST_GRACE_MS = 240L;
+    public static final int MAX_HANDS = HandSlots.COUNT;
 
-    private static final float PINCH_ENTER_RATIO = 0.30f;
-    private static final float PINCH_EXIT_RATIO = 0.42f;
-    private static final float FIST_ENTER_RATIO = 1.55f;
-    private static final float FIST_EXIT_RATIO = 1.70f;
-    private static final float MENU_TOUCH_ENTER_RATIO = 0.55f;
-    private static final float MENU_TOUCH_EXIT_RATIO = 0.72f;
-    private static final float MENU_READY_RATIO = 0.82f;
+    /**
+     * Must stay well below the 33 ms camera period: a limit close to it makes
+     * every other camera frame arrive "too early" and halves the rate.
+     */
+    private static final long MIN_INTERVAL_MS = 20L;
+    /** With no hands around, look less often to save heat and battery. */
+    private static final long IDLE_INTERVAL_MS = 90L;
+    private static final long IDLE_AFTER_MS = 4000L;
+    private static final int IMAGE_MAX_SIDE = 480;
+    private static final long HOLD_MS = 180L;
+    private static final long CAMERA_AGE_NS = 45_000_000L;
 
     public static final class Hand {
         /** 21 landmarks * (x, y), normalised in the rotated camera image, y down. */
@@ -51,30 +54,33 @@ public final class HandTracker {
         /** 21 landmarks * (x, y) in the raw CPU camera image, in pixels. */
         public final float[] rawPixels;
         public final boolean pinch;
+        /** 0 for an open hand, 1 for a closed pinch. */
+        public final float pinchStrength;
         /** True when all four fingers are curled into a fist. */
         public final boolean fist;
-        /**
-         * True while thumb and little-finger tips touch and the hand is not a
-         * clenched fist. Palm-side detection is deliberately not required:
-         * it was unreliable across cameras and could block the gesture.
-         */
-        public final boolean menuGesture;
-        /** Thumb and little finger are close, so the menu gesture is ready. */
-        public final boolean menuGestureReady;
+        /** Thumb held to the little finger: 1 means the menu should toggle. */
+        public final float menuProgress;
+        /** Capture time of the picture, SystemClock.elapsedRealtimeNanos(). */
+        public final long captureNs;
+        /** Changes when the slot is taken over by another hand. */
+        public final int trackId;
 
-        Hand(float[] points, float[] rawPixels, boolean pinch, boolean fist,
-             boolean menuGesture, boolean menuGestureReady) {
+        Hand(float[] points, float[] rawPixels, HandGestures gestures,
+             long captureNs, int trackId) {
             this.points = points;
             this.rawPixels = rawPixels;
-            this.pinch = pinch;
-            this.fist = fist;
-            this.menuGesture = menuGesture;
-            this.menuGestureReady = menuGestureReady;
+            this.pinch = gestures.pinch;
+            this.pinchStrength = gestures.pinchStrength;
+            this.fist = gestures.fist;
+            this.menuProgress = gestures.menuProgress;
+            this.captureNs = captureNs;
+            this.trackId = trackId;
         }
     }
 
     public static final class Snapshot {
         public final long timestampMs;
+        /** Always {@link #MAX_HANDS} long; empty slots are null. */
         public final Hand[] hands;
 
         Snapshot(long timestampMs, Hand[] hands) {
@@ -87,23 +93,27 @@ public final class HandTracker {
     private final HandlerThread workerThread;
     private final Handler workerHandler;
     private final AtomicBoolean busy = new AtomicBoolean(false);
-    private final AtomicLong lastSubmittedMs = new AtomicLong(0L);
-    private long lastDetectedHandMs = 0L;
-    private long lastVideoTimestampMs = 0L;
-
-    private final boolean[] previousPinch = new boolean[MAX_HANDS];
-    private final boolean[] previousFist = new boolean[MAX_HANDS];
-    private final boolean[] previousMenuGesture = new boolean[MAX_HANDS];
-    private volatile Snapshot latest = new Snapshot(0L, new Hand[0]);
+    private volatile long lastSubmittedMs = 0L;
+    private volatile long lastSeenMs = 0L;
+    private volatile Snapshot latest = new Snapshot(0L, new Hand[MAX_HANDS]);
     private volatile boolean ready = false;
-    private volatile boolean failed = false;
     private volatile boolean closed = false;
     private volatile int cameraRotation = 0;
+
+    // Worker thread only.
     private HandLandmarker landmarker;
+    private long lastVideoTimestampMs = 0L;
+    private final YuvConverter converter = new YuvConverter();
+    private final HandSlots slots = new HandSlots();
+    private final HandGestures[] gestures = {new HandGestures(), new HandGestures()};
+    private final int[] trackIds = new int[MAX_HANDS];
+    private final long[] slotSeenMs = new long[MAX_HANDS];
+    private int nextTrackId = 1;
 
     public HandTracker(Context context) {
         this.context = context.getApplicationContext();
-        workerThread = new HandlerThread("ar-hand-tracker");
+        workerThread = new HandlerThread("ar-hand-tracker",
+                android.os.Process.THREAD_PRIORITY_DISPLAY);
         workerThread.start();
         workerHandler = new Handler(workerThread.getLooper());
         workerHandler.post(this::initialize);
@@ -111,25 +121,22 @@ public final class HandTracker {
 
     private void initialize() {
         try {
-            BaseOptions baseOptions = BaseOptions.builder()
-                    .setModelAssetPath("hand_landmarker.task")
-                    .setDelegate(Delegate.CPU)
-                    .build();
             HandLandmarker.HandLandmarkerOptions options =
                     HandLandmarker.HandLandmarkerOptions.builder()
-                            .setBaseOptions(baseOptions)
+                            .setBaseOptions(BaseOptions.builder()
+                                    .setModelAssetPath("hand_landmarker.task")
+                                    .setDelegate(Delegate.CPU)
+                                    .build())
                             .setRunningMode(RunningMode.VIDEO)
                             .setNumHands(MAX_HANDS)
-                            .setMinHandDetectionConfidence(0.4f)
-                            .setMinHandPresenceConfidence(0.4f)
-                            .setMinTrackingConfidence(0.35f)
+                            .setMinHandDetectionConfidence(0.5f)
+                            .setMinHandPresenceConfidence(0.5f)
+                            .setMinTrackingConfidence(0.45f)
                             .build();
             landmarker = HandLandmarker.createFromOptions(context, options);
             ready = true;
             Log.i(TAG, "Hand landmarker ready");
         } catch (Throwable t) {
-            failed = true;
-            ready = false;
             Log.e(TAG, "Hand landmarker failed to initialize", t);
         }
     }
@@ -140,39 +147,36 @@ public final class HandTracker {
     }
 
     public boolean isReady() {
-        return ready && !failed && !closed;
+        return ready && !closed;
     }
 
     public Snapshot getLatest() {
         return latest;
     }
 
-    public boolean isBusy() {
-        return busy.get();
+    /** True when {@link #submit} would accept a frame right now. */
+    public boolean wantsFrame() {
+        if (!isReady() || busy.get()) {
+            return false;
+        }
+        long now = SystemClock.uptimeMillis();
+        long interval = now - lastSeenMs > IDLE_AFTER_MS ? IDLE_INTERVAL_MS : MIN_INTERVAL_MS;
+        return now - lastSubmittedMs >= interval;
     }
 
     /**
-     * Called from the camera thread. The tracker always takes ownership of the
-     * image and closes it.
+     * Called from the camera or GL thread. The tracker always takes ownership
+     * of the image and closes it.
      */
     public void submit(Image image) {
         if (image == null) {
             return;
         }
-        if (!ready || failed || closed) {
+        if (!wantsFrame() || !busy.compareAndSet(false, true)) {
             image.close();
             return;
         }
-        long now = SystemClock.uptimeMillis();
-        long last = lastSubmittedMs.get();
-        if (now - last < PROCESS_INTERVAL_MS || !lastSubmittedMs.compareAndSet(last, now)) {
-            image.close();
-            return;
-        }
-        if (!busy.compareAndSet(false, true)) {
-            image.close();
-            return;
-        }
+        lastSubmittedMs = SystemClock.uptimeMillis();
         boolean posted = workerHandler.post(() -> {
             try {
                 process(image);
@@ -191,203 +195,143 @@ public final class HandTracker {
     private void process(Image image) {
         final int rawWidth;
         final int rawHeight;
-        final int rotation;
-        final Bitmap bitmap;
+        final long captureNs;
+        final int rotation = cameraRotation;
         try {
-            rawWidth = image.getWidth();
-            rawHeight = image.getHeight();
-            rotation = cameraRotation;
-            bitmap = (!closed && landmarker != null)
-                    ? YuvBitmap.convert(image, rotation, HAND_IMAGE_MAX_SIDE)
-                    : null;
-        } finally {
-            // The worker must give the camera image back immediately. ARCore's
-            // CPU image pool is very small, and Camera2 readers need their
-            // buffers recycled as well.
-            try {
-                image.close();
-            } catch (Throwable ignored) {
-            }
-        }
-        if (bitmap == null) {
-            return;
-        }
-
-        final int width = bitmap.getWidth();
-        final int height = bitmap.getHeight();
-        MPImage mpImage = new BitmapImageBuilder(bitmap).build();
-        HandLandmarkerResult result;
-        try {
-            long videoTimestampMs = SystemClock.uptimeMillis();
-            if (videoTimestampMs <= lastVideoTimestampMs) {
-                videoTimestampMs = lastVideoTimestampMs + 1L;
-            }
-            lastVideoTimestampMs = videoTimestampMs;
-            result = landmarker.detectForVideo(mpImage, videoTimestampMs);
-        } finally {
-            bitmap.recycle();
-        }
-
-        final List<List<NormalizedLandmark>> detected = result == null ? null : result.landmarks();
-        if (detected == null || detected.isEmpty()) {
-            final long now = SystemClock.uptimeMillis();
-            if (latest != null && latest.hands.length > 0
-                    && lastDetectedHandMs > 0L
-                    && now - lastDetectedHandMs <= HAND_LOST_GRACE_MS) {
-                latest = new Snapshot(now, latest.hands);
+            if (closed || landmarker == null) {
                 return;
             }
-            for (int i = 0; i < previousPinch.length; i++) {
-                previousPinch[i] = false;
-            }
-            for (int i = 0; i < previousFist.length; i++) {
-                previousFist[i] = false;
-            }
-            for (int i = 0; i < previousMenuGesture.length; i++) {
-                previousMenuGesture[i] = false;
-            }
-            lastDetectedHandMs = 0L;
-            latest = new Snapshot(now, new Hand[0]);
-            return;
+            rawWidth = image.getWidth();
+            rawHeight = image.getHeight();
+            captureNs = FrameClock.toElapsed(image.getTimestamp(),
+                    SystemClock.elapsedRealtimeNanos(), System.nanoTime(), CAMERA_AGE_NS);
+            converter.load(image);
+        } finally {
+            // Give the buffer back immediately: ARCore's CPU image pool is tiny.
+            image.close();
         }
 
-        final int count = Math.min(MAX_HANDS, detected.size());
-        final Hand[] hands = new Hand[count];
-        final boolean[] newPinch = new boolean[MAX_HANDS];
-        final boolean[] newFist = new boolean[MAX_HANDS];
-        final boolean[] newMenuGesture = new boolean[MAX_HANDS];
+        Bitmap bitmap = converter.toBitmap(rotation, IMAGE_MAX_SIDE);
+        long videoMs = Math.max(SystemClock.uptimeMillis(), lastVideoTimestampMs + 1L);
+        lastVideoTimestampMs = videoMs;
+        HandLandmarkerResult result = landmarker.detectForVideo(
+                new BitmapImageBuilder(bitmap).build(), videoMs);
+        publish(result, rotation, rawWidth, rawHeight, captureNs);
+    }
 
-        for (int h = 0; h < count; h++) {
-            final List<NormalizedLandmark> landmarks = detected.get(h);
-            if (landmarks == null || landmarks.size() < 21) {
+    private void publish(HandLandmarkerResult result, int rotation, int rawWidth,
+                         int rawHeight, long captureNs) {
+        final long now = SystemClock.uptimeMillis();
+        final List<List<NormalizedLandmark>> detected = result.landmarks();
+        final int count = Math.min(MAX_HANDS, detected.size());
+        final boolean swapped = rotation == 90 || rotation == 270;
+        final float width = swapped ? rawHeight : rawWidth;
+        final float height = swapped ? rawWidth : rawHeight;
+
+        final float[][] points = new float[count][42];
+        final float[][] pixels = new float[count][42];
+        final float[] centerX = new float[count];
+        final float[] centerY = new float[count];
+        final float[] palm = new float[count];
+        final int[] side = new int[count];
+        final float[] score = new float[count];
+        for (int d = 0; d < count; d++) {
+            List<NormalizedLandmark> landmarks = detected.get(d);
+            for (int i = 0; i < 21; i++) {
+                points[d][i * 2] = landmarks.get(i).x();
+                points[d][i * 2 + 1] = landmarks.get(i).y();
+                pixels[d][i * 2] = landmarks.get(i).x() * width;
+                pixels[d][i * 2 + 1] = landmarks.get(i).y() * height;
+            }
+            centerX[d] = (pixels[d][0] + pixels[d][10] + pixels[d][34]) / 3f;
+            centerY[d] = (pixels[d][1] + pixels[d][11] + pixels[d][35]) / 3f;
+            palm[d] = (float) Math.max(1.0, Math.hypot(
+                    pixels[d][18] - pixels[d][0], pixels[d][19] - pixels[d][1]));
+            side[d] = -1;
+            if (d < result.handedness().size() && !result.handedness().get(d).isEmpty()) {
+                Category category = result.handedness().get(d).get(0);
+                score[d] = category.score();
+                if (category.score() > 0.8f) {
+                    side[d] = "Left".equals(category.categoryName()) ? 0 : 1;
+                }
+            }
+        }
+
+        final boolean[] fresh = new boolean[MAX_HANDS];
+        final int[] slotOf = slots.assign(count, centerX, centerY, palm, side, score,
+                now, fresh);
+        final Hand[] previous = latest.hands;
+        final Hand[] hands = new Hand[MAX_HANDS];
+        for (int d = 0; d < count; d++) {
+            int slot = slotOf[d];
+            if (slot < 0) {
                 continue;
             }
-            final float[] points = new float[42];
-            final float[] rawPixels = new float[42];
-            final boolean swapped = rotation == 90 || rotation == 270;
-            final float uprightWidth = swapped ? rawHeight : rawWidth;
-            final float uprightHeight = swapped ? rawWidth : rawHeight;
-            for (int i = 0; i < 21; i++) {
-                NormalizedLandmark landmark = landmarks.get(i);
-                points[i * 2] = landmark.x();
-                points[i * 2 + 1] = landmark.y();
-
-                float dx = landmark.x() * uprightWidth;
-                float dy = landmark.y() * uprightHeight;
-                float rawX;
-                float rawY;
-                switch (rotation) {
-                    case 90:
-                        rawX = dy;
-                        rawY = rawHeight - 1 - dx;
-                        break;
-                    case 180:
-                        rawX = rawWidth - 1 - dx;
-                        rawY = rawHeight - 1 - dy;
-                        break;
-                    case 270:
-                        rawX = rawWidth - 1 - dy;
-                        rawY = dx;
-                        break;
-                    case 0:
-                    default:
-                        rawX = dx;
-                        rawY = dy;
-                        break;
-                }
-                rawPixels[i * 2] = rawX;
-                rawPixels[i * 2 + 1] = rawY;
+            if (fresh[slot]) {
+                gestures[slot].reset();
+                trackIds[slot] = nextTrackId++;
             }
-
-            final float ratio = pinchRatio(points, width, height);
-            final boolean wasPinching = previousPinch[h];
-            final boolean pinching = wasPinching
-                    ? ratio < PINCH_EXIT_RATIO
-                    : ratio < PINCH_ENTER_RATIO;
-            newPinch[h] = pinching;
-            final float fistRatio = fistRatio(points, width, height);
-            final boolean wasFist = previousFist[h];
-            final boolean fist = wasFist
-                    ? fistRatio < FIST_EXIT_RATIO
-                    : fistRatio < FIST_ENTER_RATIO;
-            newFist[h] = fist;
-            final boolean wasMenuGesture = previousMenuGesture[h];
-            final float touchRatio = thumbPinkyRatio(points, width, height);
-            final boolean touching = wasMenuGesture
-                    ? touchRatio < MENU_TOUCH_EXIT_RATIO
-                    : touchRatio < MENU_TOUCH_ENTER_RATIO;
-            // Palm-side detection proved fragile across cameras. The intent
-            // gesture is distinctive enough by itself: thumb and little-finger
-            // tips meet, while a clenched climbing fist must not trigger it.
-            final boolean menuGesture = touching && !fist;
-            final boolean menuGestureReady = !fist
-                    && touchRatio < MENU_READY_RATIO;
-            newMenuGesture[h] = menuGesture;
-            hands[h] = new Hand(points, rawPixels, pinching, fist,
-                    menuGesture, menuGestureReady);
+            gestures[slot].update(pixels[d], world(result, d), now);
+            hands[slot] = new Hand(points[d],
+                    toRaw(points[d], rotation, rawWidth, rawHeight),
+                    gestures[slot], captureNs, trackIds[slot]);
+            slotSeenMs[slot] = now;
+            lastSeenMs = now;
         }
-
-        for (int i = 0; i < previousPinch.length; i++) {
-            previousPinch[i] = newPinch[i];
+        // Bridge short dropouts, so a drag survives one or two missed frames.
+        for (int s = 0; s < MAX_HANDS; s++) {
+            if (hands[s] == null && previous[s] != null && now - slotSeenMs[s] <= HOLD_MS) {
+                hands[s] = previous[s];
+            }
         }
-        for (int i = 0; i < previousFist.length; i++) {
-            previousFist[i] = newFist[i];
-        }
-        for (int i = 0; i < previousMenuGesture.length; i++) {
-            previousMenuGesture[i] = newMenuGesture[i];
-        }
-        final long now = SystemClock.uptimeMillis();
-        lastDetectedHandMs = now;
         latest = new Snapshot(now, hands);
     }
 
-    /**
-     * Thumb tip (4) to index tip (8), divided by palm length wrist (0) to
-     * middle-finger MCP (9). The ratio is independent of how far the hand is
-     * from the camera.
-     */
-    private static float pinchRatio(float[] p, int width, int height) {
-        final float tipDx = (p[4 * 2] - p[8 * 2]) * width;
-        final float tipDy = (p[4 * 2 + 1] - p[8 * 2 + 1]) * height;
-        final float palmDx = (p[0] - p[9 * 2]) * width;
-        final float palmDy = (p[1] - p[9 * 2 + 1]) * height;
-        final float tipDistance = (float) Math.sqrt(tipDx * tipDx + tipDy * tipDy);
-        final float palmLength = (float) Math.sqrt(palmDx * palmDx + palmDy * palmDy);
-        return tipDistance / Math.max(palmLength, 1f);
-    }
-
-    /**
-     * Fist detection: every fingertip must be pulled close to the wrist.
-     * The largest fingertip-to-wrist distance is divided by the palm length,
-     * so an extended finger (or a pinch with a straight middle/ring/pinky
-     * finger) keeps the ratio well above the threshold.
-     */
-    private static float fistRatio(float[] p, int width, int height) {
-        final float palmDx = (p[9 * 2] - p[0]) * width;
-        final float palmDy = (p[9 * 2 + 1] - p[1]) * height;
-        final float palmLength = (float) Math.sqrt(
-                palmDx * palmDx + palmDy * palmDy);
-        final float safePalm = Math.max(palmLength, 1f);
-        final int[] tips = {8, 12, 16, 20};
-        float largest = 0f;
-        for (int tip : tips) {
-            final float dx = (p[tip * 2] - p[0]) * width;
-            final float dy = (p[tip * 2 + 1] - p[1]) * height;
-            final float distance = (float) Math.sqrt(dx * dx + dy * dy);
-            largest = Math.max(largest, distance / safePalm);
+    private static float[] world(HandLandmarkerResult result, int hand) {
+        if (hand >= result.worldLandmarks().size()) {
+            return null;
         }
-        return largest;
+        List<Landmark> landmarks = result.worldLandmarks().get(hand);
+        if (landmarks.size() < 21) {
+            return null;
+        }
+        float[] out = new float[63];
+        for (int i = 0; i < 21; i++) {
+            out[i * 3] = landmarks.get(i).x();
+            out[i * 3 + 1] = landmarks.get(i).y();
+            out[i * 3 + 2] = landmarks.get(i).z();
+        }
+        return out;
     }
 
-    private static float thumbPinkyRatio(float[] p, int width, int height) {
-        final float tipDx = (p[4 * 2] - p[20 * 2]) * width;
-        final float tipDy = (p[4 * 2 + 1] - p[20 * 2 + 1]) * height;
-        final float palmDx = (p[9 * 2] - p[0]) * width;
-        final float palmDy = (p[9 * 2 + 1] - p[1]) * height;
-        final float tipDistance = (float) Math.sqrt(tipDx * tipDx + tipDy * tipDy);
-        final float palmLength = (float) Math.sqrt(
-                palmDx * palmDx + palmDy * palmDy);
-        return tipDistance / Math.max(palmLength, 1f);
+    private static float[] toRaw(float[] points, int rotation, int rawWidth, int rawHeight) {
+        final boolean swapped = rotation == 90 || rotation == 270;
+        final float uprightWidth = swapped ? rawHeight : rawWidth;
+        final float uprightHeight = swapped ? rawWidth : rawHeight;
+        final float[] raw = new float[42];
+        for (int i = 0; i < 42; i += 2) {
+            float dx = points[i] * uprightWidth;
+            float dy = points[i + 1] * uprightHeight;
+            switch (rotation) {
+                case 90:
+                    raw[i] = dy;
+                    raw[i + 1] = rawHeight - 1 - dx;
+                    break;
+                case 180:
+                    raw[i] = rawWidth - 1 - dx;
+                    raw[i + 1] = rawHeight - 1 - dy;
+                    break;
+                case 270:
+                    raw[i] = rawWidth - 1 - dy;
+                    raw[i + 1] = dx;
+                    break;
+                default:
+                    raw[i] = dx;
+                    raw[i + 1] = dy;
+                    break;
+            }
+        }
+        return raw;
     }
 
     public void close() {

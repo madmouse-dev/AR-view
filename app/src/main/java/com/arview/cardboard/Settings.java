@@ -29,6 +29,8 @@ public final class Settings {
     private static final String KEY_ENV_MAP = "vr_environment_map";
     private static final String KEY_BACKGROUND_DIM = "background_dim_pct";
 
+    private static final String KEY_HINT_DONE = "hint_done";
+
     public static final int DEF_IPD_MM = 62;
     public static final int DEF_LENS_PCT = 20;
     public static final int DEF_SCALE_PCT = 100;
@@ -37,7 +39,7 @@ public final class Settings {
     public static final boolean DEF_ARCORE = true;
     public static final boolean DEF_ENV_VR = false;
     public static final boolean DEF_MONO = false;
-    public static final int DEF_SCREEN_DISTANCE_CM = 300;
+    public static final int DEF_SCREEN_DISTANCE_CM = 240;
     public static final int DEF_SCREEN_SIZE_PCT = 100;
     public static final int DEF_SCREEN_OFFSET_X_CM = 0;
     public static final int DEF_SCREEN_OFFSET_Y_CM = 0;
@@ -224,7 +226,18 @@ public final class Settings {
         prefs.edit().putInt(KEY_BACKGROUND_DIM, value).apply();
     }
 
+    /** The first-run hint is over once the user has pressed something. */
+    public boolean isHintDone() {
+        return prefs.getBoolean(KEY_HINT_DONE, false);
+    }
+
+    public void setHintDone(boolean value) {
+        if (isHintDone() != value) {
+            prefs.edit().putBoolean(KEY_HINT_DONE, value).apply();
+        }
+    }
+
     public void reset() {
-        prefs.edit().clear().apply();
+        prefs.edit().clear().putBoolean(KEY_HINT_DONE, isHintDone()).apply();
     }
 }
