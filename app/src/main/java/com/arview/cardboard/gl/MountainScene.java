@@ -7,6 +7,8 @@ import android.opengl.GLES20;
 import android.opengl.GLUtils;
 import android.util.Log;
 
+import com.arview.cardboard.ui.EnvironmentPanel;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -198,7 +200,7 @@ final class MountainScene {
         if (!initialized) {
             return false;
         }
-        if (index < 0 || index >= EnvironmentSpec.MAP_COUNT) {
+        if (index < 0 || index >= EnvironmentPanel.MAP_COUNT) {
             index = 0;
         }
         if (index == environmentMapIndex && skyTexture != 0) {

@@ -17,6 +17,7 @@ import android.media.ImageReader;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
+import android.util.Range;
 import android.util.Size;
 import android.util.SizeF;
 import android.view.Surface;
@@ -84,6 +85,8 @@ public final class CameraController {
         int handWidth;
         int handHeight;
         int afMode;
+        Range<Integer> fpsRange;
+        boolean opticalStabilization;
         Rect activeArray;
         float rank;
     }
@@ -371,6 +374,19 @@ public final class CameraController {
                 requestBuilder.set(CaptureRequest.SCALER_CROP_REGION,
                         currentChoice.activeArray);
             }
+            // A steady 30 fps keeps the exposure short, which matters for hand
+            // tracking. Stabilisation shifts the picture against the gyroscope
+            // and would make the virtual windows wobble.
+            if (currentChoice.fpsRange != null) {
+                requestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                        currentChoice.fpsRange);
+            }
+            requestBuilder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+            if (currentChoice.opticalStabilization) {
+                requestBuilder.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF);
+            }
             if (currentChoice.afMode != CaptureRequest.CONTROL_AF_MODE_OFF) {
                 requestBuilder.set(CaptureRequest.CONTROL_AF_MODE, currentChoice.afMode);
             }
@@ -533,6 +549,11 @@ public final class CameraController {
                 choice.logical = contains(capabilities,
                         CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA);
                 choice.afMode = chooseAfMode(characteristics);
+                choice.fpsRange = chooseFpsRange(characteristics.get(
+                        CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES));
+                choice.opticalStabilization = contains(characteristics.get(
+                        CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION),
+                        CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF);
                 Rect activeArray = characteristics.get(
                         CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
                 if (activeArray != null && preview.getHeight() > 0) {
@@ -591,6 +612,23 @@ public final class CameraController {
             }
         }
         return false;
+    }
+
+    /** Prefers a range that tops out at 30 fps and dips as little as possible. */
+    private static Range<Integer> chooseFpsRange(Range<Integer>[] ranges) {
+        Range<Integer> best = null;
+        int bestScore = Integer.MIN_VALUE;
+        if (ranges != null) {
+            for (Range<Integer> range : ranges) {
+                int score = -4 * Math.abs(range.getUpper() - 30)
+                        - Math.abs(range.getLower() - 24);
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = range;
+                }
+            }
+        }
+        return best;
     }
 
     private static int chooseAfMode(CameraCharacteristics characteristics) {
